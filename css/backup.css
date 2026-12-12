@@ -1,0 +1,147 @@
+/* T-009: JSONの書き出し / 読み込みと催促バナーの見た目（js/backup.js が描画する）
+ *
+ * 制約（T-004〜T-011 共通の制約 / 裁定#47・#52・#53）:
+ *   - [hidden] を定義しない。定義場所は css/gate.css の1箇所だけ
+ *   - 必須id（#tools-backup / #backup-banner）のセレクタに display を !important で指定しない
+ *     （hidden 属性の打ち消しになる）。このファイルでは !important を一切使わない
+ *   - 外部参照を書かない（@import と、外部を指す url()。Webフォントの読み込みも不可）
+ *   - 操作できる要素（button / input / label）の font-size は 16px 以上。
+ *     iOS Safari は 16px 未満の入力欄で自動ズームする
+ *   - 色だけに意味を持たせない。warn は枠線・背景・太字でも区別できるようにする
+ */
+
+#backup-banner {
+  margin: 0.75rem 0;
+}
+
+.backup-banner {
+  margin: 0;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid #9aa3ad;
+  border-radius: 0.4rem;
+  font-size: 1rem;
+  line-height: 1.5;
+  background-color: #f2f4f6;
+  color: #14181c;
+}
+
+/* 書き出し済みで日が浅い状態。目を引かせない */
+.backup-banner--none {
+  border-color: #c7cdd4;
+  background-color: #f7f9fa;
+  color: #4b5560;
+}
+
+.backup-banner--info {
+  border-color: #9aa3ad;
+  background-color: #eef3f7;
+}
+
+/* 催促。バナーの中でここだけが目立つ */
+.backup-banner--warn {
+  border: 2px solid #b3261e;
+  background-color: #fff4f2;
+  color: #7a1d17;
+  font-weight: 700;
+}
+
+#tools-backup {
+  margin: 1.5rem 0;
+}
+
+#tools-backup .backup {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0.75rem;
+  border: 1px solid #c7cdd4;
+  border-radius: 0.5rem;
+  background-color: #fbfcfd;
+}
+
+#tools-backup .backup__title {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+#tools-backup .backup__lead {
+  margin: 0;
+  font-size: 0.95rem;
+  line-height: 1.6;
+  color: #4b5560;
+}
+
+#tools-backup .backup__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+#tools-backup button {
+  min-height: 2.75rem;
+  padding: 0.6rem 1.1rem;
+  border: 1px solid #1b4d2b;
+  border-radius: 0.4rem;
+  font-size: 16px;
+  font-family: inherit;
+  font-weight: 600;
+  background-color: #1b4d2b;
+  color: #fff;
+}
+
+#tools-backup .backup__picker {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding-top: 0.25rem;
+  border-top: 1px solid #e2e6ea;
+}
+
+/* ファイル選択は隠さずに見せる。ラベルがそのまま操作名になる */
+#tools-backup .backup__file-label {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+#tools-backup .backup__file {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.4rem 0;
+  font-size: 16px;
+  font-family: inherit;
+  color: #14181c;
+}
+
+#tools-backup .backup__hint {
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  color: #4b5560;
+}
+
+/* 結果の1行。空のときも高さを保って、出たときに他の要素が動かないようにする */
+#tools-backup .backup__status {
+  margin: 0;
+  min-height: 1.4em;
+  font-size: 1rem;
+  line-height: 1.4;
+  color: #1b4d2b;
+  word-break: break-word;
+}
+
+/* 失敗の1行。文字色だけに頼らず、空でないときだけ枠と背景を付ける */
+#tools-backup .backup__error {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.4;
+  color: #a4161a;
+  font-weight: 700;
+  word-break: break-word;
+}
+
+#tools-backup .backup__error:not(:empty) {
+  padding: 0.5rem 0.6rem;
+  border: 2px solid #a4161a;
+  border-radius: 0.4rem;
+  background-color: #fff4f2;
+}

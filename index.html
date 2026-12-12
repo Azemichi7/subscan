@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>サブスク台帳</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./icons/icon-180.png">
+  <link rel="stylesheet" href="./css/base.css">
+  <link rel="stylesheet" href="./css/gate.css">
+  <link rel="stylesheet" href="./css/backup.css">
+  <link rel="stylesheet" href="./css/totals.css">
+  <link rel="stylesheet" href="./css/list.css">
+  <link rel="stylesheet" href="./css/form.css">
+  <link rel="stylesheet" href="./css/ics.css">
+  <script type="module" src="./js/app.js"></script>
+</head>
+<body>
+  <main class="app">
+    <h1>サブスク台帳</h1>
+
+    <!-- モジュール初期化の失敗表示 / T-001（js/app.js が書く唯一の場所） -->
+    <section id="boot-errors"></section>
+
+    <!-- ホーム画面追加の案内 / T-008 -->
+    <section id="install-gate"></section>
+
+    <!-- 最終バックアップからの経過日数 / T-009 -->
+    <section id="backup-banner"></section>
+
+    <!-- 月額合計 / T-010 -->
+    <section id="totals"></section>
+
+    <!-- 本日更新 / 事前警告 / T-007 -->
+    <section id="alerts"></section>
+
+    <!-- サブスク一覧 / T-007 -->
+    <section id="list"></section>
+
+    <!-- 登録・編集フォーム / T-006 -->
+    <section id="form"></section>
+
+    <!-- JSON書き出し / 読み込み / T-009 -->
+    <section id="tools-backup"></section>
+
+    <!-- .ics 書き出し / T-011 -->
+    <section id="tools-ics"></section>
+  </main>
+</body>
+</html>

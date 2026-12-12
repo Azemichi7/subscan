@@ -1,0 +1,189 @@
+/* T-007: 一覧と警告の見た目
+ *
+ * 制約（T-004〜T-011 共通の制約 / 裁定#47・#53）:
+ *   - [hidden] を定義しない。定義場所は css/gate.css の1箇所だけ
+ *   - 必須id（#alerts / #list）のセレクタに display を !important で指定しない
+ *     （hidden 属性の打ち消しになり、ホーム画面追加前のゲートが効かなくなる）
+ *   - 外部参照を書かない（@import と、外部を指す url()。Webフォントの読み込みも不可）
+ *   - ボタン・summary の font-size は 16px 以上。iOS Safari は 16px 未満で自動ズームする
+ *
+ * スマホで「解約し忘れに気づける」ことを優先した設計:
+ *   - 1行は2段（サービス名 / 金額・サイクル・次回更新日・残り日数）に収め、横スクロールを作らない
+ *   - 本日更新とまもなく更新は左の太い罫と背景色で見分ける（色だけに頼らず見出しも出す）
+ */
+
+#alerts {
+  margin: 1rem 0 0;
+}
+
+#alerts .alert-group {
+  margin: 0 0 0.75rem;
+  border-left: 0.25rem solid #999;
+  border-radius: 0.25rem;
+  padding: 0.5rem 0.75rem;
+  background: #f4f4f4;
+}
+
+#alerts .alert-today {
+  border-left-color: #a3121c;
+  background: #fdeced;
+}
+
+#alerts .alert-warn {
+  border-left-color: #8a5a00;
+  background: #fdf3e0;
+}
+
+#alerts .group-title {
+  margin: 0 0 0.25rem;
+  font-size: 1.05rem;
+  line-height: 1.3;
+}
+
+#alerts .alert-today .group-title {
+  color: #7d0d15;
+}
+
+#alerts .alert-warn .group-title {
+  color: #6b4600;
+}
+
+#list {
+  margin: 1rem 0;
+}
+
+#alerts .rows,
+#list .rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#alerts .row,
+#list .row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas:
+    "head edit"
+    "meta edit";
+  align-items: center;
+  gap: 0.15rem 0.5rem;
+  padding: 0.5rem 0;
+  border-bottom: 0.0625rem solid #ddd;
+}
+
+#alerts .row:last-child,
+#list .row:last-child {
+  border-bottom: 0;
+}
+
+#alerts .row-head,
+#list .row-head {
+  grid-area: head;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem;
+}
+
+#alerts .row-name,
+#list .row-name {
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.3;
+  word-break: break-word;
+}
+
+/* トライアル中の印。背景だけでなく枠も付けて、色が落ちても印として読める */
+#alerts .row-trial,
+#list .row-trial {
+  border: 0.0625rem solid #6b4600;
+  border-radius: 0.2rem;
+  padding: 0 0.25rem;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  color: #6b4600;
+  background: #fff6e5;
+  white-space: nowrap;
+}
+
+#alerts .row-meta,
+#list .row-meta {
+  grid-area: meta;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.5rem;
+  font-size: 0.9375rem;
+  line-height: 1.4;
+  color: #333;
+}
+
+#alerts .row-amount,
+#list .row-amount {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #111;
+}
+
+#alerts .row-due,
+#list .row-due {
+  font-variant-numeric: tabular-nums;
+}
+
+#alerts .row-days,
+#list .row-days {
+  font-weight: 600;
+}
+
+#alerts .alert-today .row-days {
+  color: #7d0d15;
+}
+
+#alerts .alert-warn .row-days {
+  color: #6b4600;
+}
+
+/* 指で押せる大きさを確保する（縦44px以上）。font-size は16px以上 */
+#alerts button.row-edit,
+#list button.row-edit {
+  grid-area: edit;
+  min-width: 4.5rem;
+  min-height: 2.75rem;
+  border: 0.0625rem solid #555;
+  border-radius: 0.375rem;
+  padding: 0.5rem 0.75rem;
+  font-size: 1rem;
+  line-height: 1.2;
+  color: #111;
+  background: #fff;
+}
+
+#list .list-empty {
+  margin: 0;
+  padding: 0.75rem 0;
+  font-size: 1rem;
+  color: #555;
+}
+
+#list .stopped {
+  margin: 0.75rem 0 0;
+  border-top: 0.0625rem solid #ddd;
+  padding-top: 0.5rem;
+}
+
+#list summary.stopped-title {
+  padding: 0.5rem 0;
+  font-size: 1rem;
+  line-height: 1.4;
+  color: #555;
+  cursor: pointer;
+}
+
+/* 停止済みは「今の支払い」ではないと分かるように薄く出す（読めない濃さにはしない） */
+#list .stopped .row-name,
+#list .stopped .row-meta,
+#list .stopped .row-amount {
+  color: #555;
+  font-weight: 400;
+}

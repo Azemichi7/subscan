@@ -1,0 +1,140 @@
+/* T-006: 登録・編集フォームの見た目
+ *
+ * 制約（T-004〜T-011 共通の制約 / 裁定#47・#53）:
+ *   - [hidden] を定義しない。定義場所は css/gate.css の1箇所だけ
+ *   - 必須id（#form など）のセレクタに display を !important で指定しない
+ *     （hidden 属性の打ち消しになり「隠したのに入力できる」状態を作れてしまう）
+ *   - 外部参照を書かない（@import と、外部を指す url()。Webフォントの読み込みも不可）
+ *   - 入力欄の font-size は 16px 以上。iOS Safari は 16px 未満の入力欄で自動ズームする
+ */
+
+#form {
+  margin: 1.5rem 0;
+}
+
+#form .form-wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+#form .form-title {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+/* 保存できた・できなかったが分かる1行。空のときは余白も作らない */
+#form .form-status {
+  margin: 0;
+  min-height: 1.4em;
+  font-size: 1rem;
+  line-height: 1.4;
+  color: #1b4d2b;
+  word-break: break-word;
+}
+
+#form .field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+#form .field-label {
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+/* 16px 未満にしないこと（iOS の自動ズーム対策）。rem ではなく px で固定する */
+#form input,
+#form select,
+#form textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid #9aa3ad;
+  border-radius: 0.4rem;
+  font-size: 16px;
+  font-family: inherit;
+  background-color: #fff;
+  color: #14181c;
+}
+
+/* チェックボックスは幅いっぱいに伸ばさない */
+#form .field-isTrial {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+#form .field-isTrial input {
+  width: 1.4rem;
+  min-height: 1.4rem;
+  height: 1.4rem;
+  flex: 0 0 auto;
+}
+
+#form .field-isTrial .field-label {
+  font-size: 1rem;
+}
+
+#form textarea {
+  min-height: 5rem;
+  resize: vertical;
+}
+
+#form .hint {
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  color: #4b5560;
+}
+
+#form .trial-note {
+  font-weight: 600;
+  color: #7a4a00;
+}
+
+/* 各項目の直後に出すエラー。文字だけで分かるようにする（色だけに頼らない） */
+#form .field-error {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.4;
+  color: #a4161a;
+  word-break: break-word;
+}
+
+#form .field-error:empty {
+  margin: 0;
+}
+
+#form .form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+}
+
+#form button {
+  min-height: 2.75rem;
+  padding: 0.6rem 1.1rem;
+  border: 1px solid #39414a;
+  border-radius: 0.4rem;
+  font-size: 16px;
+  font-family: inherit;
+  background-color: #f2f4f6;
+  color: #14181c;
+}
+
+#form .btn-save {
+  border-color: #1b4d2b;
+  background-color: #1b4d2b;
+  color: #fff;
+  font-weight: 600;
+}
+
+#form .btn-stop {
+  border-color: #7a2e2e;
+  color: #7a2e2e;
+}

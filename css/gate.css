@@ -1,0 +1,62 @@
+/* T-008: ホーム画面追加の案内（js/install-guide.js が描画する）
+   外部リソース（Webフォント・外部画像）は読み込まない。色と余白だけで作る。 */
+
+/* hidden 属性を確実に効かせる。
+   他モジュールの CSS が #form などに display を指定すると、hidden 属性の既定の
+   display:none が上書きされて「隠したのに入力できる」状態になりうるため。 */
+[hidden] {
+  display: none !important;
+}
+
+.gate {
+  margin: 0 0 1rem;
+  padding: 1rem;
+  border: 2px solid #b3261e;
+  border-radius: 0.5rem;
+  background-color: #fff4f2;
+  color: #1b1b1b;
+}
+
+.gate__title {
+  margin: 0 0 0.5rem;
+  font-size: 1.25rem;
+  line-height: 1.4;
+}
+
+.gate__lead,
+.gate__warn,
+.gate__rescue,
+.gate__pc {
+  margin: 0.75rem 0 0;
+  font-size: 1rem;
+}
+
+.gate__steps {
+  margin: 0.75rem 0 0;
+  padding-left: 1.5rem;
+  font-size: 1rem;
+}
+
+.gate__steps li {
+  margin: 0.25rem 0;
+}
+
+.gate__warn {
+  padding: 0.75rem;
+  border-radius: 0.375rem;
+  background-color: #b3261e;
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.gate__pc {
+  color: #4a4a4a;
+  font-size: 0.9375rem;
+}
+
+/* 永続化要求の結果の1行。案内が出ていないとき（ホーム画面から起動したとき）も表示する */
+.gate__persist {
+  margin: 0 0 1rem;
+  font-size: 1rem;
+  color: #4a4a4a;
+}
