@@ -15,7 +15,7 @@ const CACHE_PREFIX = 'subscan-';
 // 配信するファイル（PRECACHE が指す実ファイル）の中身が1バイトでも変わったら、必ず数字を1つ上げる
 // （裁定#73。「sw.js を変更したら」では空振りする）。上げるのは波の締めで1人が1回だけ行う（裁定#74）。
 // これは実装者の義務であり、POの公開手順には含めない（上げ忘れると古い殻が返り続ける）。
-const CACHE = 'subscan-v4';
+const CACHE = 'subscan-v5';
 
 // 配信物（PRECACHE が指す実ファイル。./ は index.html と読み替え、sw.js 自身は含めない）の
 // バイト列から計算したダイジェスト。実行時にはこの値をどこからも参照しない。
@@ -23,7 +23,7 @@ const CACHE = 'subscan-v4';
 // Service Worker を検出させる（バイト列が同一なら install も activate も再実行されない）。
 // 「使われていない」として削除してはいけない（裁定#73・#25・#43）。
 // 値の決め方と実ファイルとの突き合わせは test/pwa.test.js の条件12が行う。
-const PAYLOAD_DIGEST = 'sha256-18629d890be2';
+const PAYLOAD_DIGEST = 'sha256-7ce587fd615f';
 
 // 配信する静的ファイルの全件。すべて ./ 始まりの相対パス（GitHub Pages のサブパス配信で壊れないため）。
 const PRECACHE = [
