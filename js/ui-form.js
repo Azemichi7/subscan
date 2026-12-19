@@ -202,6 +202,27 @@ export function messageFor(error) {
   return typeof message === 'string' && message !== '' ? message : UNKNOWN_MESSAGE;
 }
 
+// 成功したときの1行。保存した名前と、利用者が入力した基準日（アンカー）をそのまま出す。
+// 計算した次の更新日ではない（繰り越しの計算はこのモジュールの担当外 / 裁定#102）。
+// kind は 'saved' / 'stopped' / 'resumed' の3値で、未知の値は 'saved' として扱う。
+// 列挙値はオブジェクトの添字で引かず明示的に照合する（裁定#59）。
+// 空の日付・空の名前の枠は保存の成功経路からは到達しないが、
+// 純粋関数として検査できる形にしてある（DOM を経由せずに文言を固定する）
+export function resultText(kind, values, count) {
+  const source = plainObject(values);
+  const nameText = valueToText(source.name).trim();
+  const shownName = nameText === '' ? '（名称なし）' : nameText;
+  const anchorText = valueToText(source.renewalAnchor).trim();
+  const head =
+    kind === 'stopped' ? '停止しました' : kind === 'resumed' ? '再開しました' : '保存しました';
+  // 日付を出すのは保存のときだけ。空のときは「更新日 null」のような表示を作らず件数だけにする
+  const withDate = kind !== 'stopped' && kind !== 'resumed' && anchorText !== '';
+  const datePart = withDate ? '更新日 ' + anchorText + ' / ' : '';
+  // 件数が数値でないときは、語がそのまま出ないよう 0 に倒す（日付と同じ向き）
+  const countText = typeof count === 'number' && Number.isFinite(count) ? String(count) : '0';
+  return head + ': ' + shownName + '（' + datePart + '登録 ' + countText + ' 件）';
+}
+
 // --- 画面（DOM） ---
 
 // 1項目の定義。label / 入力型 / 添え書きはチケットの表のとおりで、増やさない・減らさない
@@ -276,6 +297,21 @@ function showElement(el) {
   const style = styleOf(el);
   if (style !== null && typeof style.removeProperty === 'function') {
     style.removeProperty('display');
+  }
+}
+
+// 画面内へ寄せる。scrollIntoView を持たない環境では呼ばない（起動も操作も止めない / 裁定#44）。
+// 引数はオブジェクト1個に固定して端末差の余地を減らす。
+// 例外は沈黙させず console まで出す（裁定#44。外部へは送らない）
+function scrollElementIntoView(el) {
+  if (el === null || el === undefined) return false;
+  if (typeof el.scrollIntoView !== 'function') return false;
+  try {
+    el.scrollIntoView({ block: 'center' });
+    return true;
+  } catch (e) {
+    console.error('画面の移動に失敗しました', String((e && e.message) || e));
+    return false;
   }
 }
 
@@ -354,11 +390,6 @@ function buildForm(doc) {
   const title = createNode(doc, 'h2', 'form-title', '新規登録');
   wrapper.appendChild(title);
 
-  const status = createNode(doc, 'p', 'form-status', '');
-  status.setAttribute('id', 'form-status');
-  status.setAttribute('role', 'status');
-  wrapper.appendChild(status);
-
   const fields = {};
   for (const key of FORM_KEYS) {
     const field = createField(doc, key, FIELD_DEFS[key]);
@@ -380,6 +411,13 @@ function buildForm(doc) {
   };
   for (const key of ['save', 'cancel', 'stop', 'resume']) actions.appendChild(buttons[key]);
   wrapper.appendChild(actions);
+
+  // 状態行はボタン列の直後に1つだけ置く。押した位置の真下に結果が出る（裁定#100）。
+  // 上下2箇所に同じ文言を出さない。位置はDOMの順序だけで決める（CSS で浮かせない）
+  const status = createNode(doc, 'p', 'form-status', '');
+  status.setAttribute('id', 'form-status');
+  status.setAttribute('role', 'status');
+  wrapper.appendChild(status);
 
   return { wrapper, title, status, fields, buttons };
 }
@@ -486,7 +524,19 @@ export function init(ctx, doc = globalThis.document) {
     }
 
     for (const pair of byField) setText(view.fields[pair[0]].error, pair[1]);
-    return others;
+    // 失敗したときに画面を動かす先を決めるため、文言を入れた項目キーも返す。
+    // 並びは FORM_KEYS の順にそろえる（入力欄の並びで最初の1つへ寄せる）
+    const touched = FORM_KEYS.filter((key) => byField.has(key));
+    return { others: others, fields: touched };
+  }
+
+  // 失敗したときの移動先: 項目に結び付くエラーがあれば FORM_KEYS の順で最初の行、
+  // 無ければ状態行（メッセージが出る場所）。いずれも呼ぶのは1回だけ
+  function scrollToFailure(shown) {
+    const keys = Array.isArray(plainObject(shown).fields) ? shown.fields : [];
+    const first = keys.length > 0 ? view.fields[keys[0]] : undefined;
+    if (first !== undefined && first !== null) return scrollElementIntoView(first.row);
+    return scrollElementIntoView(view.status);
   }
 
   function itemCount() {
@@ -546,34 +596,43 @@ export function init(ctx, doc = globalThis.document) {
 
     const formOnly = validateFormOnly(values);
     if (formOnly.errors.length > 0) {
-      setStatusText(failureText('保存できませんでした。', showErrors(formOnly.errors)));
+      const shown = showErrors(formOnly.errors);
+      setStatusText(failureText('保存できませんでした。', shown.others));
+      scrollToFailure(shown);
       return { ok: false, errors: formOnly.errors };
     }
 
     if (typeof store.upsert !== 'function') {
       setStatusText('保存できませんでした。保存機能を初期化できていません');
+      scrollElementIntoView(view.status);
       return { ok: false, errors: [] };
     }
 
+    // 文言に出す名前と日付はこの値から取る。setMode(null) で入力欄が空になる前に持つ
+    const payload = fromFormValues(values);
+
     let result = null;
     try {
-      result = plainObject(store.upsert(fromFormValues(values)));
+      result = plainObject(store.upsert(payload));
     } catch (e) {
       // 沈黙させない（裁定#44）。画面には1行、詳細は console まで。外部へは送らない
       console.error('保存に失敗しました', String((e && e.message) || e));
       setStatusText('保存できませんでした。' + UNKNOWN_MESSAGE);
+      scrollElementIntoView(view.status);
       return { ok: false, errors: [] };
     }
 
     if (result.ok === true) {
       setMode(null);
-      setStatusText('保存しました（登録 ' + String(itemCount()) + ' 件）');
+      setStatusText(resultText('saved', payload, itemCount()));
       refresh();
       return result;
     }
 
     const errors = Array.isArray(result.errors) ? result.errors : [];
-    setStatusText(failureText('保存できませんでした。', showErrors(errors)));
+    const shown = showErrors(errors);
+    setStatusText(failureText('保存できませんでした。', shown.others));
+    scrollToFailure(shown);
     return { ok: false, errors };
   }
 
@@ -584,6 +643,7 @@ export function init(ctx, doc = globalThis.document) {
 
     if (typeof store.setStatus !== 'function') {
       setStatusText('変更できませんでした。保存機能を初期化できていません');
+      scrollElementIntoView(view.status);
       return { ok: false, errors: [] };
     }
 
@@ -593,19 +653,24 @@ export function init(ctx, doc = globalThis.document) {
     } catch (e) {
       console.error('状態の変更に失敗しました', String((e && e.message) || e));
       setStatusText('変更できませんでした。' + UNKNOWN_MESSAGE);
+      scrollElementIntoView(view.status);
       return { ok: false, errors: [] };
     }
 
     if (result.ok === true) {
-      const head = next === 'stopped' ? '停止しました' : '再開しました';
+      // 名前は setMode(null) で入力欄が空になる前に読む
+      const shownValues = fromFormValues(readValues());
+      const kind = next === 'stopped' ? 'stopped' : 'resumed';
       setMode(null);
-      setStatusText(head + '（登録 ' + String(itemCount()) + ' 件）');
+      setStatusText(resultText(kind, shownValues, itemCount()));
       refresh();
       return result;
     }
 
     const errors = Array.isArray(result.errors) ? result.errors : [];
-    setStatusText(failureText('変更できませんでした。', showErrors(errors)));
+    const shown = showErrors(errors);
+    setStatusText(failureText('変更できませんでした。', shown.others));
+    scrollToFailure(shown);
     return { ok: false, errors };
   }
 
@@ -630,10 +695,16 @@ export function init(ctx, doc = globalThis.document) {
     if (item === null) {
       setMode(null);
       setStatusText(messageFor({ code: 'id.notFound' }));
+      // 見つからなかったときも動く。文言が出るのはこのフォームの状態行で、
+      // フォームは一覧の下にあるため、動かないと読まれない（裁定#100）
+      scrollElementIntoView(view.wrapper);
       return null;
     }
     setMode(item);
     setStatusText('');
+    // 編集モードに入ったことが分かるように、フォームの根まで画面を動かす。
+    // 入力欄に focus は呼ばない（キーボードで表示領域が半分になる。実機で確かめられない挙動に頼らない）
+    scrollElementIntoView(view.wrapper);
     return item;
   }
 
