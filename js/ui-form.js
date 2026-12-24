@@ -63,6 +63,26 @@ const MESSAGES = Object.freeze({
 
 const UNKNOWN_MESSAGE = '入力内容を確認してください';
 
+// T-015: 保存成功を非ブロッキングのトーストで知らせる（裁定#106）。
+// 表示時間（ms）はモジュール定数にし、テストはタイマーの差し替えで時間に依存せず検査する。
+// 正確な体感（短すぎ/長すぎ）は POゲートで調整する（目安 3000〜4000ms）
+const TOAST_MS = 3500;
+
+// タイマーの差し替え口（裁定#46。init の第3引数で渡す）。
+// app.js は init(ctx) の1引数で呼び、この既定値が使われる。
+// Node のタイマーはプロセスを起こし続けるので、UIの自動消去が
+// イベントループを占有しないよう unref できるときは外す（ブラウザは数値を返すので無視される）
+const defaultTimers = Object.freeze({
+  set: (fn, ms) => {
+    const handle = globalThis.setTimeout(fn, ms);
+    if (handle !== null && typeof handle === 'object' && typeof handle.unref === 'function') {
+      handle.unref();
+    }
+    return handle;
+  },
+  clear: (id) => globalThis.clearTimeout(id),
+});
+
 // --- 小さな純粋ヘルパー ---
 
 // オブジェクト以外（null / 配列 / 文字列 / undefined）は空オブジェクトに倒す。
@@ -419,14 +439,25 @@ function buildForm(doc) {
   status.setAttribute('role', 'status');
   wrapper.appendChild(status);
 
-  return { wrapper, title, status, fields, buttons };
+  // トースト（非ブロッキングの保存通知 / 裁定#106）。view.wrapper の最後の子に1つだけ置く。
+  // document.body には append しない（フォームのDOM内で完結）。画面のどこを見ていても出す
+  // 「浮かせ」は css/form.css の position: fixed だけで成る。
+  // クラスは form-status と別（form-toast）。role="status" は付けない
+  // （状態行がちょうど１つだと数える検査を壊さない）。aria-live で読み上げには乗せる。
+  // 初期は hidden 属性＋インライン display:none !important の両方（裁定#52。[hidden] は自分のCSSで定義しない / 裁定#47）
+  const toast = createNode(doc, 'div', 'form-toast', '');
+  toast.setAttribute('aria-live', 'polite');
+  hideElement(toast);
+  wrapper.appendChild(toast);
+
+  return { wrapper, title, status, toast, fields, buttons };
 }
 
 // --- 初期化 ---
 
 // 第2引数は裁定#46（既定値つきの追加引数と戻り値を持ってよい）に沿ったテスト用の差し替え口。
 // app.js は init(ctx) の1引数で呼び、戻り値は使わない
-export function init(ctx, doc = globalThis.document) {
+export function init(ctx, doc = globalThis.document, timers = defaultTimers) {
   const context = plainObject(ctx);
   const els = plainObject(context.els);
   const root = els.form;
@@ -435,6 +466,13 @@ export function init(ctx, doc = globalThis.document) {
 
   const store = plainObject(context.store);
   const refresh = typeof context.refresh === 'function' ? context.refresh : () => {};
+
+  // タイマーは型を見てから使う。無ければ張らない（出すが自動では消えないだけ / 裁定#44）。
+  // 起動も保存も止めない。次の保存で差し替わる
+  const timerApi = plainObject(timers);
+  const canSetTimer = typeof timerApi.set === 'function';
+  const canClearTimer = typeof timerApi.clear === 'function';
+  let toastTimerId = null;
 
   const view = buildForm(doc);
   // 先に空にしてから差し込む（逆順にすると、代入で子要素が消えて何も表示されない）
@@ -550,6 +588,25 @@ export function init(ctx, doc = globalThis.document) {
     return text;
   }
 
+  // 成功のときだけ呼ぶ。状態行と同じ文言をトーストに出し、一定時間後に自動で隠す。
+  // 文言のソースは resultText の1回の戸り値（setStatusText が返す値）だけなので、
+  // 「同じ文を２箱所に持って片方だけ直す」事故（裁定#82）は起きない。
+  // 多重押下は入れ替え: 動いているタイマーを止め、同じ要素の文言を差し替えて測り直す（要素は常に1つ）
+  function showToast(text) {
+    const toast = view.toast;
+    if (toast === null || toast === undefined) return;
+    if (toastTimerId !== null && canClearTimer) timerApi.clear(toastTimerId);
+    toastTimerId = null;
+    setText(toast, text);
+    showElement(toast);
+    if (canSetTimer) {
+      toastTimerId = timerApi.set(() => {
+        hideElement(toast);
+        toastTimerId = null;
+      }, TOAST_MS);
+    }
+  }
+
   function failureText(head, others) {
     return head + (others.length > 0 ? others.join(' / ') : UNKNOWN_MESSAGE);
   }
@@ -624,7 +681,9 @@ export function init(ctx, doc = globalThis.document) {
 
     if (result.ok === true) {
       setMode(null);
-      setStatusText(resultText('saved', payload, itemCount()));
+      // 状態行とトーストは同じ resultText の戸り値を使う（ソースが1つ / 裁定#82）
+      const message = setStatusText(resultText('saved', payload, itemCount()));
+      showToast(message);
       refresh();
       return result;
     }
@@ -662,7 +721,9 @@ export function init(ctx, doc = globalThis.document) {
       const shownValues = fromFormValues(readValues());
       const kind = next === 'stopped' ? 'stopped' : 'resumed';
       setMode(null);
-      setStatusText(resultText(kind, shownValues, itemCount()));
+      // 状態行とトーストは同じ resultText の戸り値を使う（ソースが1つ / 裁定#82）
+      const message = setStatusText(resultText(kind, shownValues, itemCount()));
+      showToast(message);
       refresh();
       return result;
     }
