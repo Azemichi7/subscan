@@ -141,3 +141,28 @@
   border-color: #7a2e2e;
   color: #7a2e2e;
 }
+
+/* T-015: 保存成功の非ブロッキング通知（トースト / 裁定#106）。
+ * 画面のどこを見ていても一瞬出て自動で消える。position: fixed はこの規則だけで使う（条件9）。
+ * 画面上部に出す（iOS のソフトキーボードは下部から出るため bottom 固定にしない / 裁定#106）。
+ * 隠す・見せるは JS が hidden 属性＋インライン display で行う（[hidden] は定義しない / 裁定#47・#52）。
+ * position: sticky は使わない（挙動を実機で確かめられない）
+ */
+#form .form-toast {
+  position: fixed;
+  top: 1rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1000;
+  max-width: calc(100% - 2rem);
+  box-sizing: border-box;
+  padding: 0.75rem 1rem;
+  border-radius: 0.5rem;
+  background-color: #1b4d2b;
+  color: #fff;
+  font-size: 1rem;
+  line-height: 1.4;
+  word-break: break-word;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+

@@ -1,0 +1,30 @@
+/* T-011: .ics 書き出しの画面（#tools-ics）。
+   外部参照（アットルールのインポートや外部URLの読み込み）は書かない（検査: test/no-network.test.js）。
+   角括弧 hidden セレクタは css/gate.css が唯一定義する（裁定#47）のでここでは定義しない。
+   操作する要素の font-size は16px以上にする。 */
+
+.ics {
+  margin: 1rem 0;
+}
+
+.ics__export {
+  /* 16px未満にしない（タップ時にiOSが拡大しないための下限でもある） */
+  font-size: 16px;
+  line-height: 1.4;
+  padding: 0.75rem 1rem;
+  min-height: 44px;
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid currentColor;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.ics__note {
+  margin: 0.5rem 0 0;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  opacity: 0.85;
+}
