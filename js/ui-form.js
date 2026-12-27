@@ -12,6 +12,10 @@
 //     自分のCSSで [hidden] を定義しない（裁定#47。定義場所は css/gate.css だけ）
 //   - 「トライアル中」は保存しないUI専用の状態。ONのときは trialEndDate をそのまま
 //     renewalAnchor に入れて保存し、画面に出ていない旧値は使わない（requirements 1-10）
+//   - 削除（T-016 / requirements 1-5 改訂 / 裁定#107）は編集モードでだけ出し、ctx.store.remove()
+//     だけを通す。ストレージのキーを消すAPIはこのモジュールからも呼ばない。
+//     元に戻せない操作なので確認のワンステップを必須にする（js/backup.js と同じ scope.confirm の
+//     流儀。init の第4引数で差し替えられる）。確認文には対象の名前を出し、同意が取れなければ消さない
 //
 // 検査を書くときの4変形:
 //   1) 大文字小文字: エラーコード / status / cycle の列挙値は JS が区別するのでそのまま照合する
@@ -62,6 +66,11 @@ const MESSAGES = Object.freeze({
 });
 
 const UNKNOWN_MESSAGE = '入力内容を確認してください';
+
+// T-016: 削除の確認文と、確認そのものが出せないときの1行。
+// 文言はチケットで固定し、テストが literal で照合する（裁定#23）。
+// 確認が出せない環境では削除しない（安全側 / 裁定#44）。沈黙もさせない
+const CONFIRM_UNSUPPORTED = '確認の表示ができないため削除を中止しました（データは変更していません）';
 
 // T-015: 保存成功を非ブロッキングのトーストで知らせる（裁定#106）。
 // 表示時間（ms）はモジュール定数にし、テストはタイマーの差し替えで時間に依存せず検査する。
@@ -224,7 +233,7 @@ export function messageFor(error) {
 
 // 成功したときの1行。保存した名前と、利用者が入力した基準日（アンカー）をそのまま出す。
 // 計算した次の更新日ではない（繰り越しの計算はこのモジュールの担当外 / 裁定#102）。
-// kind は 'saved' / 'stopped' / 'resumed' の3値で、未知の値は 'saved' として扱う。
+// kind は 'saved' / 'stopped' / 'resumed' / 'deleted' の4値で、未知の値は 'saved' として扱う。
 // 列挙値はオブジェクトの添字で引かず明示的に照合する（裁定#59）。
 // 空の日付・空の名前の枠は保存の成功経路からは到達しないが、
 // 純粋関数として検査できる形にしてある（DOM を経由せずに文言を固定する）
@@ -234,13 +243,40 @@ export function resultText(kind, values, count) {
   const shownName = nameText === '' ? '（名称なし）' : nameText;
   const anchorText = valueToText(source.renewalAnchor).trim();
   const head =
-    kind === 'stopped' ? '停止しました' : kind === 'resumed' ? '再開しました' : '保存しました';
+    kind === 'stopped'
+      ? '停止しました'
+      : kind === 'resumed'
+        ? '再開しました'
+        : kind === 'deleted'
+          ? '削除しました'
+          : '保存しました';
   // 日付を出すのは保存のときだけ。空のときは「更新日 null」のような表示を作らず件数だけにする
-  const withDate = kind !== 'stopped' && kind !== 'resumed' && anchorText !== '';
+  // （削除に更新日は無関係なので 'deleted' でも出さない / T-016）
+  const withDate =
+    kind !== 'stopped' && kind !== 'resumed' && kind !== 'deleted' && anchorText !== '';
   const datePart = withDate ? '更新日 ' + anchorText + ' / ' : '';
   // 件数が数値でないときは、語がそのまま出ないよう 0 に倒す（日付と同じ向き）
   const countText = typeof count === 'number' && Number.isFinite(count) ? String(count) : '0';
   return head + ': ' + shownName + '（' + datePart + '登録 ' + countText + ' 件）';
+}
+
+// 対象の名前を必ず出す（「どれを消すのか」が分からない確認は確認になっていない）。
+// 名前が空のときの（名称なし）は resultText と同じ表記にそろえる
+function deleteConfirmText(values) {
+  const nameText = valueToText(plainObject(values).name).trim();
+  const shownName = nameText === '' ? '（名称なし）' : nameText;
+  return '「' + shownName + '」を削除します。元に戻せません。よろしいですか？';
+}
+
+// 編集中の目印クラスを付け外しした className を返す（T-018 / 裁定#111）。
+// 空白区切りの1語として完全一致で扱うので、二重に付かず、'is-editing-xyz' のような別のクラスも消さない
+const EDITING_CLASS = 'is-editing';
+export function editingClassName(base, editing) {
+  const names = valueToText(base)
+    .split(/\s+/)
+    .filter((name) => name !== '' && name !== EDITING_CLASS);
+  if (editing === true) names.push(EDITING_CLASS);
+  return names.join(' ');
 }
 
 // --- 画面（DOM） ---
@@ -322,12 +358,13 @@ function showElement(el) {
 
 // 画面内へ寄せる。scrollIntoView を持たない環境では呼ばない（起動も操作も止めない / 裁定#44）。
 // 引数はオブジェクト1個に固定して端末差の余地を減らす。
+// 移動先は既定で中央（'center'）。編集を開いたときだけ 'start' を渡す（T-020）。
 // 例外は沈黙させず console まで出す（裁定#44。外部へは送らない）
-function scrollElementIntoView(el) {
+function scrollElementIntoView(el, block = 'center') {
   if (el === null || el === undefined) return false;
   if (typeof el.scrollIntoView !== 'function') return false;
   try {
-    el.scrollIntoView({ block: 'center' });
+    el.scrollIntoView({ block });
     return true;
   } catch (e) {
     console.error('画面の移動に失敗しました', String((e && e.message) || e));
@@ -407,8 +444,12 @@ function createButton(doc, label, className) {
 // 画面の骨組みを作る。init から切り出しているのは、テストから組み立て結果だけを見られるようにするため
 function buildForm(doc) {
   const wrapper = createNode(doc, 'div', 'form-wrapper', '');
+  // T-018: 帯の入れ物。見出しと「キャンセル」を1行にまとめ、フォームの先頭に置く。
+  // 新規モードでも存在するが、帯としての見た目は is-editing が付いたときだけ（css/form.css）
+  const band = createNode(doc, 'div', 'form-band', '');
   const title = createNode(doc, 'h2', 'form-title', '新規登録');
-  wrapper.appendChild(title);
+  band.appendChild(title);
+  wrapper.appendChild(band);
 
   const fields = {};
   for (const key of FORM_KEYS) {
@@ -428,8 +469,13 @@ function buildForm(doc) {
     cancel: createButton(doc, 'キャンセル', 'btn-cancel'),
     stop: createButton(doc, '停止', 'btn-stop'),
     resume: createButton(doc, '再開', 'btn-resume'),
+    // T-016: 削除はボタン列の最後（停止 / 再開のさらに後ろ）。隣に並べない＝停止のつもりで
+    // 押しにくくする。色でも分ける（css/form.css の `.btn-delete`＝危険色）
+    delete: createButton(doc, '削除', 'btn-delete'),
   };
-  for (const key of ['save', 'cancel', 'stop', 'resume']) actions.appendChild(buttons[key]);
+  // キャンセルだけは帯の中に置く（T-018。ボタンは1つのままで、ボタン列には出さない）
+  band.appendChild(buttons.cancel);
+  for (const key of ['save', 'stop', 'resume', 'delete']) actions.appendChild(buttons[key]);
   wrapper.appendChild(actions);
 
   // 状態行はボタン列の直後に1つだけ置く。押した位置の真下に結果が出る（裁定#100）。
@@ -450,14 +496,15 @@ function buildForm(doc) {
   hideElement(toast);
   wrapper.appendChild(toast);
 
-  return { wrapper, title, status, toast, fields, buttons };
+  return { wrapper, band, title, status, toast, fields, buttons };
 }
 
 // --- 初期化 ---
 
-// 第2引数は裁定#46（既定値つきの追加引数と戻り値を持ってよい）に沿ったテスト用の差し替え口。
-// app.js は init(ctx) の1引数で呼び、戻り値は使わない
-export function init(ctx, doc = globalThis.document, timers = defaultTimers) {
+// 第2引数以降は裁定#46（既定値つきの追加引数と戻り値を持ってよい）に沿ったテスト用の差し替え口。
+// app.js は init(ctx) の1引数で呼び、戻り値は使わない。
+// 第4引数 scope は confirm の置き場所（js/backup.js と同じ流儀 / T-016）
+export function init(ctx, doc = globalThis.document, timers = defaultTimers, scope = globalThis) {
   const context = plainObject(ctx);
   const els = plainObject(context.els);
   const root = els.form;
@@ -466,6 +513,9 @@ export function init(ctx, doc = globalThis.document, timers = defaultTimers) {
 
   const store = plainObject(context.store);
   const refresh = typeof context.refresh === 'function' ? context.refresh : () => {};
+  // confirm の置き場所。オブジェクト以外（null など）が来ても参照で落ちないようにする。
+  // confirm が関数でない環境では削除を実行しない（下の removeCurrent / 裁定#44）
+  const confirmScope = plainObject(scope);
 
   // タイマーは型を見てから使う。無ければ張らない（出すが自動では消えないだけ / 裁定#44）。
   // 起動も保存も止めない。次の保存で差し替わる
@@ -473,6 +523,8 @@ export function init(ctx, doc = globalThis.document, timers = defaultTimers) {
   const canSetTimer = typeof timerApi.set === 'function';
   const canClearTimer = typeof timerApi.clear === 'function';
   let toastTimerId = null;
+  // 通知の世代。出すとき・隠すときに進め、古いタイマーかどうかを見分ける
+  let toastTurn = 0;
 
   const view = buildForm(doc);
   // 先に空にしてから差し込む（逆順にすると、代入で子要素が消えて何も表示されない）
@@ -595,23 +647,40 @@ export function init(ctx, doc = globalThis.document, timers = defaultTimers) {
   function showToast(text) {
     const toast = view.toast;
     if (toast === null || toast === undefined) return;
-    if (toastTimerId !== null && canClearTimer) timerApi.clear(toastTimerId);
-    toastTimerId = null;
+    stopToastTimer();
     setText(toast, text);
     showElement(toast);
     if (canSetTimer) {
+      const turn = toastTurn;
       toastTimerId = timerApi.set(() => {
+        // 止められなかった古いタイマーが、後から出た通知を消さないようにする（T-021）
+        if (turn !== toastTurn) return;
         hideElement(toast);
         toastTimerId = null;
       }, TOAST_MS);
     }
   }
 
+  // 動いているタイマーを止め、止められない環境でも古いコールバックを無効にする
+  function stopToastTimer() {
+    if (toastTimerId !== null && canClearTimer) timerApi.clear(toastTimerId);
+    toastTimerId = null;
+    toastTurn += 1;
+  }
+
+  // 出ている通知を、時間を待たずに隠す（T-021）
+  function dismissToast() {
+    stopToastTimer();
+    hideElement(view.toast);
+  }
+
   function failureText(head, others) {
     return head + (others.length > 0 ? others.join(' / ') : UNKNOWN_MESSAGE);
   }
 
-  // item が null なら新規モード。編集モードでは見出しと停止 / 再開ボタンを切り替える
+  // item が null なら新規モード。編集モードでは見出しと停止 / 再開ボタンを切り替える。
+  // 編集中の目印（背景色と帯）を触るのはここだけ。見出しの文字と必ず同時に切り替え、
+  // 色だけ・文字だけの状態を作らない（T-018 / 裁定#111）
   function setMode(item) {
     clearErrors();
     if (item === null || item === undefined) {
@@ -619,9 +688,13 @@ export function init(ctx, doc = globalThis.document, timers = defaultTimers) {
       editingStatus = '';
       writeValues(toFormValues({}));
       setText(view.title, '新規登録');
+      view.wrapper.className = editingClassName(view.wrapper.className, false);
+      view.band.className = editingClassName(view.band.className, false);
       hideElement(view.buttons.cancel);
       hideElement(view.buttons.stop);
       hideElement(view.buttons.resume);
+      // 削除は編集モードでだけ出す（新規モードには消す対象が無い / T-016）
+      hideElement(view.buttons.delete);
       return 'new';
     }
 
@@ -630,7 +703,11 @@ export function init(ctx, doc = globalThis.document, timers = defaultTimers) {
     editingStatus = values.status;
     writeValues(values);
     setText(view.title, '編集中: ' + (values.name === '' ? '（名称なし）' : values.name));
+    view.wrapper.className = editingClassName(view.wrapper.className, true);
+    view.band.className = editingClassName(view.band.className, true);
     showElement(view.buttons.cancel);
+    // 削除は status の値に関わらず出す（'Active' のような想定外の値の項目こそ消したいため）
+    showElement(view.buttons.delete);
     if (editingStatus === 'stopped') {
       showElement(view.buttons.resume);
       hideElement(view.buttons.stop);
@@ -650,6 +727,13 @@ export function init(ctx, doc = globalThis.document, timers = defaultTimers) {
   function save() {
     const values = readValues();
     clearErrors();
+
+    // 編集中の項目が既に無いのに保存すると、消えた項目が復活する（T-021）。
+    // 新規モードでは引くものが無いので見ない
+    if (editingId !== '') {
+      const found = findEditingItem('保存できませんでした。');
+      if (found.item === null) return found.failure;
+    }
 
     const formOnly = validateFormOnly(values);
     if (formOnly.errors.length > 0) {
@@ -717,12 +801,12 @@ export function init(ctx, doc = globalThis.document, timers = defaultTimers) {
     }
 
     if (result.ok === true) {
-      // 名前は setMode(null) で入力欄が空になる前に読む
-      const shownValues = fromFormValues(readValues());
       const kind = next === 'stopped' ? 'stopped' : 'resumed';
       setMode(null);
       // 状態行とトーストは同じ resultText の戸り値を使う（ソースが1つ / 裁定#82）
-      const message = setStatusText(resultText(kind, shownValues, itemCount()));
+      // 名前は入力欄ではなく保存済みの項目（store.setStatus の戻り値）から取る。
+      // 停止・再開は入力欄の内容を保存しないので、書き換え途中の名前を出すと事実と違う（T-021）
+      const message = setStatusText(resultText(kind, result.item, itemCount()));
       showToast(message);
       refresh();
       return result;
@@ -731,6 +815,75 @@ export function init(ctx, doc = globalThis.document, timers = defaultTimers) {
     const errors = Array.isArray(result.errors) ? result.errors : [];
     const shown = showErrors(errors);
     setStatusText(failureText('変更できませんでした。', shown.others));
+    scrollToFailure(shown);
+    return { ok: false, errors };
+  }
+
+  // 削除（T-016 / requirements 1-5 改訂）。元に戻せないので、必ず確認を1つ挟んでから
+  // ctx.store.remove() を呼ぶ。成功したら新規モードへ戻す（消した項目はもう編集できない）
+  function removeCurrent() {
+    // 新規モードでは削除ボタンが出ていないが、二重の歯止めとしてここでも止める
+    if (editingId === '') return null;
+
+    if (typeof store.remove !== 'function') {
+      setStatusText('削除できませんでした。保存機能を初期化できていません');
+      scrollElementIntoView(view.status);
+      return { ok: false, errors: [] };
+    }
+
+    // 確認文の名前は、入力欄ではなく保存済みの項目から取る。書き換え途中の名前を出すと、
+    // 実際に消えるものと違う名前で同意を求めてしまう（波8レビュー B1）。
+    // 対象を引けないときは名前を示せないので、確認も削除もしない
+    const found = findEditingItem('削除できませんでした。');
+    if (found.item === null) return found.failure;
+    const target = found.item;
+
+    // 確認は js/backup.js の applyText と同じ流儀。関数でなければ削除しない（安全側 / 裁定#44）
+    const confirmFn = typeof confirmScope.confirm === 'function' ? confirmScope.confirm : null;
+    if (confirmFn === null) {
+      console.error('削除の確認を表示できません', '確認の表示ができない環境です');
+      setStatusText(CONFIRM_UNSUPPORTED);
+      scrollElementIntoView(view.status);
+      return { ok: false, code: 'env.confirm' };
+    }
+
+    let agreed = false;
+    try {
+      agreed = confirmFn.call(confirmScope, deleteConfirmText(target)) === true;
+    } catch (e) {
+      console.error('削除の確認に失敗しました', String((e && e.message) || e));
+      setStatusText(CONFIRM_UNSUPPORTED);
+      scrollElementIntoView(view.status);
+      return { ok: false, code: 'env.confirm' };
+    }
+    // やめたときは何も消さず、画面もそのまま（状態行に文言を足さない / T-016）
+    if (!agreed) return { ok: false, code: 'cancelled' };
+
+    clearErrors();
+
+    let result = null;
+    try {
+      result = plainObject(store.remove(editingId));
+    } catch (e) {
+      console.error('削除に失敗しました', String((e && e.message) || e));
+      setStatusText('削除できませんでした。' + UNKNOWN_MESSAGE);
+      scrollElementIntoView(view.status);
+      return { ok: false, errors: [] };
+    }
+
+    if (result.ok === true) {
+      setMode(null);
+      // 状態行とトーストは同じ resultText の戻り値を使う（ソースが1つ / 裁定#82）
+      // 名前は実際に消えた項目（store.remove の戻り値）から取る（B1）
+      const message = setStatusText(resultText('deleted', result.item, itemCount()));
+      showToast(message);
+      refresh();
+      return result;
+    }
+
+    const errors = Array.isArray(result.errors) ? result.errors : [];
+    const shown = showErrors(errors);
+    setStatusText(failureText('削除できませんでした。', shown.others));
     scrollToFailure(shown);
     return { ok: false, errors };
   }
@@ -751,6 +904,29 @@ export function init(ctx, doc = globalThis.document, timers = defaultTimers) {
     return found === undefined ? null : found;
   }
 
+  // 編集中の項目を store から引き直す。既に無い・読み出せないときは、失敗を画面に出して
+  // failure に戻り値を入れる（編集モードには留まる）。何も書き込む前に呼ぶ
+  function findEditingItem(head) {
+    let item = null;
+    try {
+      item = findItem(editingId);
+    } catch (e) {
+      console.error('編集中の項目の読み出しに失敗しました', String((e && e.message) || e));
+      setStatusText(head + UNKNOWN_MESSAGE);
+      scrollElementIntoView(view.status);
+      return { item: null, failure: { ok: false, errors: [] } };
+    }
+    if (item === null) {
+      const errors = [{ field: 'id', code: 'id.notFound' }];
+      clearErrors();
+      const shown = showErrors(errors);
+      setStatusText(failureText(head, shown.others));
+      scrollToFailure(shown);
+      return { item: null, failure: { ok: false, errors } };
+    }
+    return { item, failure: null };
+  }
+
   function loadForEdit(id) {
     const item = findItem(id);
     if (item === null) {
@@ -762,11 +938,22 @@ export function init(ctx, doc = globalThis.document, timers = defaultTimers) {
       return null;
     }
     setMode(item);
+    // 前の操作の通知が残っていると、画面上端の帯とキャンセルに重なる（T-021）
+    dismissToast();
     setStatusText('');
-    // 編集モードに入ったことが分かるように、フォームの根まで画面を動かす。
+    // 編集モードに入ったことが分かるように、フォームの上端（編集中の帯）へ画面を動かす。
+    // フォームは画面より長く、中央に合わせると帯が画面の上へ出てしまう（T-020）。
     // 入力欄に focus は呼ばない（キーボードで表示領域が半分になる。実機で確かめられない挙動に頼らない）
-    scrollElementIntoView(view.wrapper);
+    scrollElementIntoView(view.wrapper, 'start');
     return item;
+  }
+
+  // JSONの読み込みで全件が置き換わったら、編集を終える（T-021 / PO承認）。編集中の入力は
+  // 置き換わる前の項目のもので、保存すると読み込んだ内容を上書きするか、消えた項目を復活させる。
+  // 新規モードの入力は読み込んだ内容と無関係なので触らない
+  function onImported() {
+    if (editingId === '') return;
+    cancel();
   }
 
   const onEdit = (event) => loadForEdit(plainObject(plainObject(event).detail).id);
@@ -778,10 +965,12 @@ export function init(ctx, doc = globalThis.document, timers = defaultTimers) {
   }
 
   addListener(doc, 'subscan:edit', onEdit);
+  addListener(doc, 'subscan:imported', onImported);
   addListener(view.buttons.save, 'click', () => save());
   addListener(view.buttons.cancel, 'click', () => cancel());
   addListener(view.buttons.stop, 'click', () => changeStatus('stopped'));
   addListener(view.buttons.resume, 'click', () => changeStatus('active'));
+  addListener(view.buttons.delete, 'click', () => removeCurrent());
   addListener(fieldInput('isTrial'), 'change', () => applyVisibility());
 
   setMode(null);
@@ -798,6 +987,7 @@ export function init(ctx, doc = globalThis.document, timers = defaultTimers) {
     cancel,
     stop: () => changeStatus('stopped'),
     resume: () => changeStatus('active'),
+    remove: () => removeCurrent(),
     onEdit,
     mode: () => (editingId === '' ? 'new' : 'edit'),
   };

@@ -5,8 +5,13 @@
 //     壊れた中身を上書きで失わない（壊れたデータは退避してから空stateを返す）
 //   - 保存の失敗を黙って捨てない。storage の例外は外へ投げず { ok:false, errors } で返す
 //   - 壊れたデータの退避は内容比較で冪等にし、退避キーは最大3件で止める（2026-11-29 裁定 #49）
-//   - 削除系は一切持たない。キーを消す・全消去するストレージAPIを呼ばず、レコードを消す関数も作らない
-//     （解約は status:'stopped' で表現する / requirements 1-5）
+//   - レコード単位の削除 remove(id) を持つ（2026-12-20 PO要望 / requirements 1-5 改訂 / 裁定#107）。
+//     ただしストレージを全消去するAPI（removeItem / clear）は呼ばない
+//     ＝退避データと他キーを巻き込まない。消すのは id 一致の1件だけで、全消去・一括削除は作らない。
+//     当初 remove を持たせなかったのはデータ損失の防止のため（アプリのデータは端末の中にしかない /
+//     ADR 0002。JSONを書き出していなければ戻せない）で、その理由は今も生きている。歯止めは
+//     「消すのは id 一致の1件だけ」と「UI側で確認を必須にする（js/ui-form.js）」へ移した。
+//     解約は従来どおり status:'stopped' で表す（削除は停止の置き換えではなく追加 / requirements 1-5）
 //   - 状態をメモリに溜めない。毎回 storage から読み直すので、どの操作から再開しても齟齬が出ない
 //   - 保存前に必ず model.validate を通す。normalize は不正値を原値のまま残す仕様なので、
 //     normalize だけを呼ぶと不正値がそのまま永続化される（T-002 / 波を越える制約）
@@ -311,5 +316,26 @@ export function createStore(storage = readDefaultStorage(), nowFn = isoNow) {
     return { ok: true, items: normalized };
   }
 
-  return { load, listAll, upsert, setStatus, getMeta, setMeta, replaceAll };
+  // レコード単位の削除（2026-12-20 PO要望 / requirements 1-5 改訂 / 裁定#107）。
+  // 消すのは id 一致の1件だけ。state.items から1件外して writeState で書き戻すので、
+  // ストレージのキーを消すAPIは一度も通らない（退避キー subscan.v1.broken.* と meta は残る）。
+  // 戻り値は setStatus と対称: 見つからなければ id.notFound、書き込めなければ storage.quota、
+  // 成功なら消したレコードを返す（呼び出し側が「何を消したか」を文言に出せるようにする）
+  function remove(id) {
+    const state = load();
+    // id の照合は upsert / setStatus と同じ findIndexById（受け取った id は trim して照合し、
+    // 大文字小文字は区別する。空id / null / undefined / 型違いは -1 になる）
+    const index = findIndexById(state.items, id);
+    if (index < 0) return { ok: false, errors: [{ field: 'id', code: 'id.notFound' }] };
+
+    const item = state.items[index];
+    // createdAt / updatedAt は書き換えない（消すだけ）。meta もそのまま持ち回る
+    state.items.splice(index, 1);
+
+    // 書けなかったときは何も失わない（load の戻り値を書き戻していないので保存内容は元のまま）
+    if (!writeState(state)) return quotaError();
+    return { ok: true, item };
+  }
+
+  return { load, listAll, upsert, setStatus, getMeta, setMeta, replaceAll, remove };
 }

@@ -60,6 +60,10 @@ const MAX_SHOWN_ERRORS = 5;
 
 const FILE_INPUT_ID = 'backup-file';
 
+// 読み込みで全件が置き換わったことを知らせるイベント（T-021）。受け手は js/ui-form.js（編集を終える）。
+// 画面モジュール同士は import しないので document を経由する（裁定#78）
+const EVENT_IMPORTED = 'subscan:imported';
+
 // 操作名。テスト側は裁定#23 に沿って期待値を自分で持つので、ここは export しない
 const LABEL_EXPORT = 'JSONを書き出す（ダウンロード）';
 const LABEL_IMPORT = 'JSONを読み込む';
@@ -70,14 +74,16 @@ const TEXT_TODAY = '最終バックアップ: 本日';
 const textElapsed = (days) => `最終バックアップから${days}日経過`;
 const textElapsedWarn = (days) => `最終バックアップから${days}日経過。書き出しをおすすめします`;
 
-// 保存先は OS とブラウザの設定で決まり、ホーム画面Webアプリで何が出るかは一次情報で確認できていない
-// （T-013 のPOゲートで事実を確定する）。だから保存先を断定せず、選ぶ画面が出なかったときに
-// 何をすればよいか（ファイル名で探して「ファイル」アプリで移動する）まで書く
+// 3文目は実機で通った手順（T-013 のPOゲート / 2026-12-25）。確認できたのはその端末・その設定だけなので、
+// 違う画面が出たときの逃げ道（4文目以降）と必ず組で残す（裁定#109）。
+// 書くのは「どう操作すると選べるか」までで、「どこに入るか」は断定しない
 const LEAD_TEXT =
   '書き出したJSONは端末の中だけに保存されます（どこにも送りません）。'
   + '「ファイル」アプリに残しておけば、データが消えても元に戻せます。'
-  + '保存先を選ぶ画面が出るかどうかは端末の設定によって変わります。'
-  + '出ないときは、書き出したあとに表示されるファイル名（subscan-backup-日付.json）で'
+  + '書き出すとファイルのプレビュー画面が開くので、「次の方法で開く...」から'
+  + '「ファイルに保存」を選ぶと、保存先のフォルダを選べます。'
+  + 'この画面の出方は端末の設定によって変わります。'
+  + '違う画面が出たときは、書き出したあとに表示されるファイル名（subscan-backup-日付.json）で'
   + '「ファイル」アプリから探し、好きなフォルダへ移動してください。';
 const IMPORT_HINT = '読み込むと、いまの一覧は選んだファイルの内容で全件置き換わります';
 const IMPORT_FAILED_HEAD = '読み込めませんでした（データは変更していません）: ';
@@ -623,6 +629,8 @@ export function init(ctx, options = {}) {
     setError('');
     setStatus(`${plan.items.length}件を読み込みました（全件置き換え）`);
     showBanner();
+    // 置き換えが済んだときだけ知らせる。投げられなくても読み込みは成功しているので止めない
+    safely('imported', () => doc.dispatchEvent(new CustomEvent(EVENT_IMPORTED)), null);
     safely('refresh', () => refresh(), null);
     return { ok: true, items: plan.items };
   }

@@ -1,0 +1,72 @@
+/* T-010: 月額合計の2モードと「来月から増える額」の見た目
+ *
+ * 制約（T-004〜T-011 共通の制約 / 裁定#47・#53）:
+ *   - [hidden] を定義しない。定義場所は css/gate.css の1箇所だけ
+ *   - 必須id（#totals）のセレクタに display を !important で指定しない
+ *     （hidden 属性の打ち消しになり、ホーム画面追加前のゲートが効かなくなる）
+ *   - 外部参照を書かない（@import と、外部を指す url()。Webフォントの読み込みも不可）
+ *   - ボタンの font-size は 16px 以上。iOS Safari は 16px 未満で自動ズームする
+ *
+ * 「今いくらか」を一目で読めることを優先した設計:
+ *   - 金額を最も大きく、その上にどちらのモードかのラベルを置く（数字だけが大きく出る状態を作らない）
+ *   - 選択中のモードは色だけに頼らず、文字の太さと枠線でも差をつける（裁定#111 の向き）
+ */
+
+#totals {
+  margin: 1rem 0 0;
+}
+
+#totals .totals-main {
+  border: 1px solid #d0d0d0;
+  border-radius: 0.375rem;
+  padding: 0.75rem;
+  background: #f7f7f7;
+}
+
+#totals .totals-label {
+  margin: 0;
+  font-size: 0.95rem;
+  color: #444;
+}
+
+#totals .totals-amount {
+  margin: 0.125rem 0 0;
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1.2;
+  word-break: break-all;
+}
+
+/* 合計に入っていない額なので、合計の枠の外に、控えめな大きさで出す */
+#totals .totals-trial {
+  margin: 0.5rem 0 0;
+  font-size: 0.95rem;
+  line-height: 1.4;
+  color: #5a4300;
+  word-break: break-word;
+}
+
+#totals .totals-modes {
+  display: flex;
+  gap: 0.5rem;
+  margin: 0.5rem 0 0;
+}
+
+#totals .totals-mode {
+  flex: 1 1 0;
+  min-height: 2.75rem;
+  border: 1px solid #b5b5b5;
+  border-radius: 0.375rem;
+  padding: 0.5rem;
+  background: #ffffff;
+  color: #222;
+  font-size: 16px;
+  line-height: 1.3;
+}
+
+/* 選択中: 背景色＋太字＋濃い枠線。色が届かなくても太さと枠で差が残る */
+#totals .totals-mode-on {
+  border-color: #1b4d2b;
+  background: #e3f0e6;
+  font-weight: 700;
+}

@@ -18,9 +18,51 @@
   gap: 0.75rem;
 }
 
+/* T-018: 編集中はフォーム全体の背景色を変える（is-editing は js/ui-form.js の setMode だけが付け外しする）。
+ * 入力欄の白（#fff）とは違う色にして、欄の境目が分かるようにする
+ */
+#form .form-wrapper.is-editing {
+  padding: 0.75rem;
+  border-radius: 0.5rem;
+  background-color: #fff3d1;
+  /* T-020: 編集を開くと上端に合わせて動く。画面が時計やノッチの下まで広がる端末で
+   * 帯が隠れないよう、その分だけ手前で止める（要らない端末では 0 で何も変わらない）
+   */
+  scroll-margin-top: env(safe-area-inset-top, 0px);
+}
+
+/* 見出しと「キャンセル」を1行にまとめる入れ物。新規モードでは見出しだけが今までどおり見える */
+#form .form-band {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+/* 編集中だけ帯として見せる。スクロールには追従させない（裁定#100）。
+ * 色だけに頼らないよう、帯の中には「編集中: 名称」の文字が必ず出る（裁定#111 / 文言はJS側）
+ */
+#form .form-band.is-editing {
+  padding: 0.6rem 0.75rem;
+  border: 2px solid #8a5a00;
+  border-radius: 0.4rem;
+  background-color: #ffd97a;
+}
+
 #form .form-title {
   margin: 0;
   font-size: 1.1rem;
+}
+
+/* 長い名称は見出しの側を折り返し、「キャンセル」を帯の外へ押し出さない */
+#form .form-band .form-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  word-break: break-word;
+}
+
+#form .form-band .btn-cancel {
+  flex: 0 0 auto;
 }
 
 /* 保存できた・できなかったが分かる1行。空のときは余白も作らない。
@@ -142,6 +184,17 @@
   color: #7a2e2e;
 }
 
+/* T-016: 削除は元に戻せない操作。停止（枠線だけの赤）とは塗りで見分ける。
+ * 位置もボタン列の最後（停止 / 再開のさらに後ろ）で、隣に並べない。
+ * 色だけに頼らないよう、ラベルは「削除」の文字で示す（文言はJS側）
+ */
+#form .btn-delete {
+  border-color: #6b0f12;
+  background-color: #a4161a;
+  color: #fff;
+  font-weight: 600;
+}
+
 /* T-015: 保存成功の非ブロッキング通知（トースト / 裁定#106）。
  * 画面のどこを見ていても一瞬出て自動で消える。position: fixed はこの規則だけで使う（条件9）。
  * 画面上部に出す（iOS のソフトキーボードは下部から出るため bottom 固定にしない / 裁定#106）。
@@ -150,7 +203,8 @@
  */
 #form .form-toast {
   position: fixed;
-  top: 1rem;
+  /* 時計やノッチに隠れないよう、端末の安全領域ぶん下げる（要らない端末では 1rem のまま / T-021） */
+  top: calc(1rem + env(safe-area-inset-top, 0px));
   left: 50%;
   transform: translateX(-50%);
   z-index: 1000;
