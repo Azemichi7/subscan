@@ -217,7 +217,10 @@ export function importPlan(text, currentCount) {
     ok: true,
     items,
     meta: plainObject(read.meta),
-    confirmText: `現在の${current}件を、読み込んだ${items.length}件で置き換えます。よろしいですか？`,
+    // 読み込むと編集は終わる（裁定#116）。書きかけも消えることをここで伝え、2回は聞かない（T-023 E4）
+    confirmText:
+      `現在の${current}件を、読み込んだ${items.length}件で置き換えます。`
+      + '編集中の項目があれば、保存していない入力も消えます。よろしいですか？',
     errors: [],
   };
 }

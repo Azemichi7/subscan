@@ -72,6 +72,12 @@ const UNKNOWN_MESSAGE = '入力内容を確認してください';
 // 確認が出せない環境では削除しない（安全側 / 裁定#44）。沈黙もさせない
 const CONFIRM_UNSUPPORTED = '確認の表示ができないため削除を中止しました（データは変更していません）';
 
+// T-023: 書き換えの途中で入力が消える操作（別の項目・同じ項目の編集を開く / 停止 / 再開）の確認文と、
+// 確認が出せないときの1行。確認が出せない環境では進めない（削除と同じ安全側 / 裁定#44）
+const DISCARD_CONFIRM = '保存していない内容は消えます。よろしいですか？';
+const DISCARD_UNSUPPORTED =
+  '確認の表示ができないため、編集を切り替えませんでした（入力は残っています）';
+
 // T-015: 保存成功を非ブロッキングのトーストで知らせる（裁定#106）。
 // 表示時間（ms）はモジュール定数にし、テストはタイマーの差し替えで時間に依存せず検査する。
 // 正確な体感（短すぎ/長すぎ）は POゲートで調整する（目安 3000〜4000ms）
@@ -411,9 +417,11 @@ function createField(doc, key, def) {
   input.setAttribute('id', inputId);
   input.setAttribute('name', key);
   if (def.type !== 'checkbox' && def.type !== 'select') {
-    // iOS対策: 勝手な大文字化と履歴の補完を止める（font-size は css/form.css 側で16px以上）
-    input.setAttribute('autocomplete', 'off');
+    // iOS対策: 勝手な大文字化を止める（font-size は css/form.css 側で16px以上）
     input.setAttribute('autocapitalize', 'off');
+    // autocomplete="off" は <input> に付けない。WebKit は書き出しなどから戻って画面を復元するとき、
+    // off の <input> を初期値へ戻すので、入力が消える（T-022 / 裁定#119）。<textarea> は戻されない
+    if (def.type === 'textarea') input.setAttribute('autocomplete', 'off');
   }
   if (def.type === 'number') input.setAttribute('inputmode', 'numeric');
   if (def.placeholder !== undefined) input.setAttribute('placeholder', def.placeholder);
@@ -534,6 +542,8 @@ export function init(ctx, doc = globalThis.document, timers = defaultTimers, sco
   // 編集中の項目。新規モードでは id が空文字
   let editingId = '';
   let editingStatus = '';
+  // モードに入った時点の入力内容（保存する形にしたもの）。書き換えの有無はこれと比べる（T-023）
+  let baseline = '';
 
   const fieldInput = (key) => (view.fields[key] ? view.fields[key].input : null);
 
@@ -553,6 +563,44 @@ export function init(ctx, doc = globalThis.document, timers = defaultTimers, sco
       }
     }
     return values;
+  }
+
+  // 入力欄の文字ではなく、保存する形にそろえて比べる。'1490' と '01490' や前後の空白、
+  // 隠れている欄の値のように、保存結果が同じ違いは書き換えに数えない（裁定#120）
+  // トライアルのON/OFFは、終了日が空だと保存する形に表れないので別に足す
+  const contentKey = () => {
+    const values = readValues();
+    return JSON.stringify([isTrialOn(values), fromFormValues(values)]);
+  };
+
+  // 数値欄に '1-' のような読めない文字があると、値は '' になり空欄と見分けられない。
+  // 画面には文字が見えているので書き換えに数える。validity が無い環境では値だけで判定する
+  const hasUnreadableNumber = () =>
+    FORM_KEYS.some(
+      (key) =>
+        FIELD_DEFS[key].type === 'number'
+        && plainObject(plainObject(fieldInput(key)).validity).badInput === true,
+    );
+
+  // 書き換えがあるときだけ、入力が消えることを確認する（T-023）。
+  // 進めてよければ null、進めないときは呼び出し側の戻り値を返す。
+  // やめたときは入力・状態行・通知を変えず、何を編集中かが見えるようフォームの上端へ動かす
+  function confirmDiscard() {
+    if (contentKey() === baseline && !hasUnreadableNumber()) return null;
+
+    let agreed = false;
+    try {
+      if (typeof confirmScope.confirm !== 'function') throw new Error('確認の表示ができない環境です');
+      agreed = confirmScope.confirm(DISCARD_CONFIRM) === true;
+    } catch (e) {
+      console.error('入力を消す確認を表示できません', String((e && e.message) || e));
+      setStatusText(DISCARD_UNSUPPORTED);
+      scrollElementIntoView(view.status);
+      return { ok: false, code: 'env.confirm' };
+    }
+    if (agreed) return null;
+    scrollElementIntoView(view.wrapper, 'start');
+    return { ok: false, code: 'cancelled' };
   }
 
   function writeValues(values) {
@@ -687,6 +735,7 @@ export function init(ctx, doc = globalThis.document, timers = defaultTimers, sco
       editingId = '';
       editingStatus = '';
       writeValues(toFormValues({}));
+      baseline = contentKey();
       setText(view.title, '新規登録');
       view.wrapper.className = editingClassName(view.wrapper.className, false);
       view.band.className = editingClassName(view.band.className, false);
@@ -702,6 +751,7 @@ export function init(ctx, doc = globalThis.document, timers = defaultTimers, sco
     editingId = values.id;
     editingStatus = values.status;
     writeValues(values);
+    baseline = contentKey();
     setText(view.title, '編集中: ' + (values.name === '' ? '（名称なし）' : values.name));
     view.wrapper.className = editingClassName(view.wrapper.className, true);
     view.band.className = editingClassName(view.band.className, true);
@@ -782,13 +832,18 @@ export function init(ctx, doc = globalThis.document, timers = defaultTimers, sco
   // 停止 / 再開。status は入力欄にしない（ボタンからだけ変える）
   function changeStatus(next) {
     if (editingId === '') return null;
-    clearErrors();
 
     if (typeof store.setStatus !== 'function') {
+      clearErrors();
       setStatusText('変更できませんでした。保存機能を初期化できていません');
       scrollElementIntoView(view.status);
       return { ok: false, errors: [] };
     }
+
+    // 停止・再開は入力欄の内容を保存せずに編集を終えるので、書きかけがあれば先に聞く（T-023 E1）
+    const blocked = confirmDiscard();
+    if (blocked !== null) return blocked;
+    clearErrors();
 
     let result = null;
     try {
@@ -928,6 +983,9 @@ export function init(ctx, doc = globalThis.document, timers = defaultTimers, sco
   }
 
   function loadForEdit(id) {
+    // 新規の入力途中（E2）でも、同じ項目の開き直し（E3）でも、書きかけがあれば先に聞く（T-023）
+    if (confirmDiscard() !== null) return null;
+
     const item = findItem(id);
     if (item === null) {
       setMode(null);

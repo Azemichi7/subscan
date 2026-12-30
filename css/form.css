@@ -105,6 +105,15 @@
   color: #14181c;
 }
 
+/* iOS は標準の見た目の日付欄だけ幅の計算を変え、余白のぶん右へはみ出す。
+ * 標準の見た目を外して、ほかの欄と同じ計算にそろえる（T-022 / 裁定#122）
+ */
+#form input[type="date"] {
+  -webkit-appearance: none;
+  appearance: none;
+  min-width: 0;
+}
+
 /* チェックボックスは幅いっぱいに伸ばさない */
 #form .field-isTrial {
   flex-direction: row;

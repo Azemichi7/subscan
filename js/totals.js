@@ -1,8 +1,10 @@
-// T-010: 月額合計の2モードとトライアル増額の表示。ctx.els.totals に描画する
+// T-010 / T-024: 月払い・年払い・今月の支払額の合計と、トライアル増額の表示。ctx.els.totals に描画する
 //
-// 方針（チケット T-010 / requirements 1-6・1-3・1-2・1-10 / 1-1-b）:
-//   - 金額の集計は純粋関数（monthlyNormalized / thisMonthDue / upcomingTrialIncrease /
+// 方針（チケット T-010・T-024 / requirements 1-6・1-3・1-2・1-10 / 1-1-b）:
+//   - 金額の集計は純粋関数（cycleTotals / thisMonthDue / upcomingTrialIncrease /
 //     buildTotalsViewModel）に閉じ込め、DOM に触る範囲は「出来上がった文字列を並べる」だけにする
+//   - 月払いと年払いは別々に足し、3つの合計を同時に出す。年払いを12で割った額は
+//     画面のどこにも出さない（裁定#121）。整数のまま足すだけなので、端数は出ない
 //   - 当月判定とトライアル判定は js/dates.js の isDueInMonth / isTrial をそのまま使う。
 //     繰り越し（requirements 1-10）もトライアルの境界もここで再実装しない。
 //     保存フラグ（トライアル中の真偽）やアンカーを直接見ない。トライアル中かどうかは
@@ -18,41 +20,25 @@
 //     ホーム画面追加前のゲート（T-008 / 裁定#52）がこの要素を隠すので、
 //     描画のために隠しを解除すると「入力させない」という前提を破る
 //   - 画面モジュール同士は import しない（裁定#78）。'\u00A5' 付きの整形はこのファイルで持つ
-//
-// 端数の扱い（このファイルの1箇所で決める / チケット「計算の仕様」）:
-//   - 平準化した月額は、月額と年額を**整数のまま別々に足し、最後に1回だけ割って丸める**
-//     （Math.round((月額の合計 * 12 + 年額の合計) / 12)）。
-//     各件を丸めてから足すと、年額100が3件で 8 + 8 + 8 = 24 になり、実際の年額合計（300円 = 月25円）
-//     と1円ずれる。合計後に丸めれば 300 / 12 = 25 になり、ずれは合計で最大0.5円に収まる。
-//     1件ずつ12で割った小数を足すのも不可。誤差がたまり、年額 14460 + 18460 + 9350
-//     （42270 / 12 = 3522.5 → 3523）が 3522.4999... になって 3522 に倒れる（波8レビュー M3）
-//   - Math.round は「.5 を大きい側へ」倒す（金額は0以上の整数なので、負数側の丸め方は問題にならない）。
-//     floor / ceil / trunc ではなく四捨五入なのは、平準化した月額が「実力値の目安」であり、
-//     上にも下にも寄せない値が目的だから（requirements 1-6 (a)）
-//   - 今月の支払額（b）は請求される整数の金額をそのまま足すので端数が出ない。丸めを通さない
-//   - 「来月から増える額」も (a) と同じ平準化・同じ丸め方にそろえる（モード間で読み替えが起きないように）
 
 import { isDueInMonth, isTrial } from './dates.js';
 
-// 画面に出す固定文字列。ここを変えるとボタンの文言と見出しが同時に変わる
-const LABEL_NORMALIZED = '平準化した月額';
+// 画面に出す固定文字列
+const LABEL_MONTHLY = '月払いの合計';
+const LABEL_YEARLY = '年払いの合計';
 const LABEL_THIS_MONTH = '今月の支払額';
+const UNIT_MONTHLY = '／月';
+const UNIT_YEARLY = '／年';
 const TRIAL_HEAD = '来月から増える額: ';
+const TRIAL_JOINER = ' と ';
 const TRIAL_COUNT_HEAD = '（トライアル';
 const TRIAL_COUNT_TAIL = '件）';
-
-// モードの識別子。未知の値は 'normalized' として扱う（チケット「計算の仕様」）
-const MODE_NORMALIZED = 'normalized';
-const MODE_THIS_MONTH = 'thisMonth';
 
 // 通貨記号は U+00A5（半角）。全角の U+FFE5 と見分けがつかなくなるのでエスケープで書く
 const YEN = '\u00A5';
 // 3桁区切り。Intl に頼らず自前で区切る（結果を固定するため）
 const GROUP_SIZE = 3;
 const GROUP_SEPARATOR = ',';
-
-// 年額を平準化するときの割る数。requirements 1-6 (a) の「年額を12で割って足す」
-const MONTHS_PER_YEAR = 12;
 
 const STATUS_ACTIVE = 'active';
 const CYCLE_MONTHLY = 'monthly';
@@ -108,7 +94,7 @@ export function formatAmount(amount) {
 }
 
 // 合計の対象かどうか。有効（active）で、かつトライアル中でないもの。
-// トライアル中は (a)(b) どちらの合計にも入れず「来月から増える額」へ回す（requirements 1-3）
+// トライアル中はどの合計にも入れず「来月から増える額」へ回す（requirements 1-3）
 function countsInTotal(item, todayISO) {
   if (plainObject(item).status !== STATUS_ACTIVE) return false;
   return !isTrial(item, todayISO);
@@ -120,26 +106,25 @@ function countsInTrial(item, todayISO) {
   return isTrial(item, todayISO);
 }
 
-// 月額と年額を整数のまま別々に足し、最後に1回だけ割って四捨五入する（上の「端数の扱い」）。
-// 1件ずつ丸めてから足す形に変えると、年額100が3件で24になる。
+// 月払いと年払いを、整数のまま別々に足す。
 // サイクルが列挙値でないものは対象外。'Monthly' のような想定外の値を monthly へ寄せない（裁定#59 の向き）
-function sumNormalized(items, todayISO, include) {
-  let monthlyTotal = 0;
-  let yearlyTotal = 0;
+function sumByCycle(items, todayISO, include) {
+  let monthly = 0;
+  let yearly = 0;
   for (const item of asArray(items)) {
     if (!include(item, todayISO)) continue;
     const amount = amountOf(item);
     if (amount === null) continue;
     const cycle = plainObject(item).cycle;
-    if (cycle === CYCLE_MONTHLY) monthlyTotal += amount;
-    else if (cycle === CYCLE_YEARLY) yearlyTotal += amount;
+    if (cycle === CYCLE_MONTHLY) monthly += amount;
+    else if (cycle === CYCLE_YEARLY) yearly += amount;
   }
-  return Math.round((monthlyTotal * MONTHS_PER_YEAR + yearlyTotal) / MONTHS_PER_YEAR);
+  return { monthly, yearly };
 }
 
-// (a) 平準化した月額。年額は12か月で割った分として入れる（requirements 1-6）
-export function monthlyNormalized(items, todayISO) {
-  return sumNormalized(items, todayISO, countsInTotal);
+// (a) 月払いの合計と年払いの合計（requirements 1-6）
+export function cycleTotals(items, todayISO) {
+  return sumByCycle(items, todayISO, countsInTotal);
 }
 
 // todayISO の月の1日。文字列でなければ '' を返す（isDueInMonth が不正な日付として false にする）
@@ -166,44 +151,54 @@ export function thisMonthDue(items, todayISO) {
   return total;
 }
 
-// トライアル中のぶんを (a) と同じ平準化で足した「来月から増える額」（requirements 1-3）
+// トライアル中のぶんを (a) と同じ足し方で分けた「来月から増える額」（requirements 1-3）
 export function upcomingTrialIncrease(items, todayISO) {
-  return sumNormalized(items, todayISO, countsInTrial);
+  return sumByCycle(items, todayISO, countsInTrial);
 }
 
 // 「来月から増える額」の件数。金額が壊れていても件数には数える
 // （合計に出ない項目が0件と表示されると、何件あるのかが分からなくなるため）
-function trialCount(items, todayISO) {
-  let count = 0;
+function trialCounts(items, todayISO) {
+  const counts = { total: 0, monthly: 0, yearly: 0 };
   for (const item of asArray(items)) {
-    if (countsInTrial(item, todayISO)) count += 1;
+    if (!countsInTrial(item, todayISO)) continue;
+    counts.total += 1;
+    const cycle = plainObject(item).cycle;
+    if (cycle === CYCLE_MONTHLY) counts.monthly += 1;
+    else if (cycle === CYCLE_YEARLY) counts.yearly += 1;
   }
-  return count;
+  return counts;
 }
 
-// 未知の mode は 'normalized' として扱う
-function normalizeMode(mode) {
-  return mode === MODE_THIS_MONTH ? MODE_THIS_MONTH : MODE_NORMALIZED;
+// トライアルが1件以上ある払い方だけを並べる。0件なら空文字（行自体を出さない）
+function buildTrialLabel(trial, counts) {
+  if (counts.total === 0) return '';
+  const parts = [];
+  // どちらの払い方でもない項目しか無いときは、金額の無い文にせず「¥0／月」を出す
+  if (counts.monthly > 0 || counts.yearly === 0) {
+    parts.push(formatAmount(trial.monthly) + UNIT_MONTHLY);
+  }
+  if (counts.yearly > 0) parts.push(formatAmount(trial.yearly) + UNIT_YEARLY);
+  return TRIAL_HEAD + parts.join(TRIAL_JOINER) + TRIAL_COUNT_HEAD + String(counts.total) + TRIAL_COUNT_TAIL;
 }
 
-// 画面に出す文字列までここで作り切る。入力配列とその要素は書き換えない
-export function buildTotalsViewModel(items, todayISO, mode) {
-  const current = normalizeMode(mode);
-  const amount =
-    current === MODE_THIS_MONTH ? thisMonthDue(items, todayISO) : monthlyNormalized(items, todayISO);
-  const trialAmount = upcomingTrialIncrease(items, todayISO);
-  const count = trialCount(items, todayISO);
+function buildRow(key, label, amount, unit) {
+  return { key, label, amount, amountLabel: formatAmount(amount) + unit };
+}
+
+// 画面に出す文字列までここで作り切る。入力配列とその要素は書き換えない。
+// 合計の行は0件でも省かない（¥0 と出す）
+export function buildTotalsViewModel(items, todayISO) {
+  const totals = cycleTotals(items, todayISO);
+  const trial = upcomingTrialIncrease(items, todayISO);
   return {
-    mode: current,
-    label: current === MODE_THIS_MONTH ? LABEL_THIS_MONTH : LABEL_NORMALIZED,
-    amount,
-    amountLabel: formatAmount(amount),
-    trialAmount,
-    // 0件なら行自体を出さない（出す中身があるときだけの枠 / T-007 と同じ流儀）
-    trialLabel:
-      count === 0
-        ? ''
-        : TRIAL_HEAD + formatAmount(trialAmount) + TRIAL_COUNT_HEAD + String(count) + TRIAL_COUNT_TAIL,
+    rows: [
+      buildRow('monthly', LABEL_MONTHLY, totals.monthly, UNIT_MONTHLY),
+      buildRow('yearly', LABEL_YEARLY, totals.yearly, UNIT_YEARLY),
+      buildRow('thisMonth', LABEL_THIS_MONTH, thisMonthDue(items, todayISO), ''),
+    ],
+    trial,
+    trialLabel: buildTrialLabel(trial, trialCounts(items, todayISO)),
   };
 }
 
@@ -262,11 +257,9 @@ export function init(ctx, doc = globalThis.document, todayFn = defaultTodayISO) 
   const store = plainObject(context.store);
   // 今日の日付は描画のたびに読み直す（裁定#76）。init で1回だけ取ると、
   // ホーム画面から開いた PWA が常駐したまま日付が変わったとき、前日の基準で合計し続ける。
-  // 1回の描画の中では1回しか読まない（2つのモードと増額が同じ日付でそろう）
+  // 1回の描画の中では1回しか読まない（3つの合計と増額が同じ日付でそろう）
   const readToday = typeof todayFn === 'function' ? () => String(todayFn()) : defaultTodayISO;
 
-  // 選択中のモードはメモリ上だけで持つ（localStorage に保存しない / チケット「表示」）
-  let mode = MODE_NORMALIZED;
   let lastModel = null;
   let lastTodayISO = '';
 
@@ -276,49 +269,28 @@ export function init(ctx, doc = globalThis.document, todayFn = defaultTodayISO) 
     return Array.isArray(list) ? list : [];
   }
 
-  function buildModeButton(target, text, isCurrent) {
-    // type を明示する。form 要素の中に置かれても送信ボタンにならない（裁定#62 と同じ向き）
-    const button = createNode(doc, 'button', 'totals-mode', text);
-    button.setAttribute('type', 'button');
-    // 選択中は色だけに頼らず、支援技術にも状態を渡す（裁定#111 の向き）
-    button.setAttribute('aria-pressed', isCurrent ? 'true' : 'false');
-    if (isCurrent) button.className = 'totals-mode totals-mode-on';
-    if (typeof button.addEventListener === 'function') {
-      button.addEventListener('click', () => {
-        mode = target;
-        render();
-      });
-    }
-    return button;
-  }
-
   function render() {
     const todayISO = readToday();
     lastTodayISO = todayISO;
-    const model = buildTotalsViewModel(readItems(), todayISO, mode);
+    const model = buildTotalsViewModel(readItems(), todayISO);
     lastModel = model;
 
     clearChildren(root);
 
-    // どちらのモードの数字なのかを金額と同じ枠に並べて出す（ラベル無しの数字を作らない）
+    // 何の合計なのかを金額と同じ行に並べて出す（ラベル無しの数字を作らない）
     const main = createNode(doc, 'div', 'totals-main', '');
-    main.appendChild(createNode(doc, 'p', 'totals-label', model.label));
-    main.appendChild(createNode(doc, 'p', 'totals-amount', model.amountLabel));
+    for (const row of model.rows) {
+      const line = createNode(doc, 'div', 'totals-row', '');
+      line.appendChild(createNode(doc, 'p', 'totals-label', row.label));
+      line.appendChild(createNode(doc, 'p', 'totals-amount', row.amountLabel));
+      main.appendChild(line);
+    }
     root.appendChild(main);
 
     // 0件のときは行自体を出さない（空の行で余白だけが増えないように）
     if (model.trialLabel !== '') {
       root.appendChild(createNode(doc, 'p', 'totals-trial', model.trialLabel));
     }
-
-    const modes = createNode(doc, 'div', 'totals-modes', '');
-    modes.appendChild(
-      buildModeButton(MODE_NORMALIZED, LABEL_NORMALIZED, model.mode === MODE_NORMALIZED),
-    );
-    modes.appendChild(
-      buildModeButton(MODE_THIS_MONTH, LABEL_THIS_MONTH, model.mode === MODE_THIS_MONTH),
-    );
-    root.appendChild(modes);
 
     return model;
   }
@@ -340,7 +312,6 @@ export function init(ctx, doc = globalThis.document, todayFn = defaultTodayISO) 
 
   return {
     todayISO: () => lastTodayISO,
-    mode: () => mode,
     render,
     onChanged,
     onVisibilityChange,
