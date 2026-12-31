@@ -15,7 +15,7 @@ const CACHE_PREFIX = 'subscan-';
 // 配信するファイル（PRECACHE が指す実ファイル）の中身が1バイトでも変わったら、必ず数字を1つ上げる
 // （裁定#73。「sw.js を変更したら」では空振りする）。上げるのは波の締めで1人が1回だけ行う（裁定#74）。
 // これは実装者の義務であり、POの公開手順には含めない（上げ忘れると古い殻が返り続ける）。
-const CACHE = 'subscan-v8';
+const CACHE = 'subscan-v9';
 
 // 配信物（PRECACHE が指す実ファイル。./ は index.html と読み替え、sw.js 自身は含めない）の
 // バイト列から計算したダイジェスト。実行時にはこの値をどこからも参照しない。
@@ -52,11 +52,31 @@ const PRECACHE = [
   './icons/icon-512.png',
 ];
 
+// 1件を、必ず新しい中身で取り直す（T-025）。
+//   - cache: 'no-store' … ブラウザの一時保存を使わない
+//   - ?v=<CACHE> … 配信側に残っている古い控えに当たらないよう、世代ごとに別のURLにする
+// 200 以外は例外にする。cache.put は（addAll と違って）エラーの応答もそのまま保存してしまうため。
+function fetchFresh(entry) {
+  return fetch(entry + '?v=' + CACHE, { cache: 'no-store' }).then((response) => {
+    if (response.status !== 200) {
+      throw new Error('取得に失敗: ' + entry + '（' + response.status + '）');
+    }
+    return response;
+  });
+}
+
 self.addEventListener('install', (event) => {
+  // 全件がそろってからキャッシュを開く。1件でも失敗したら install ごと失敗し、前の世代のまま動き続ける。
+  // 保存先のキーは ?v= の付かない元のパスにする（fetch は元のURLで探すので、付けるとオフラインで開けない）。
   event.waitUntil(
-    caches
-      .open(CACHE)
-      .then((cache) => cache.addAll(PRECACHE))
+    Promise.all(PRECACHE.map(fetchFresh))
+      .then((responses) =>
+        caches
+          .open(CACHE)
+          .then((cache) =>
+            Promise.all(responses.map((response, i) => cache.put(PRECACHE[i], response))),
+          ),
+      )
       .then(() => self.skipWaiting()),
   );
 });
