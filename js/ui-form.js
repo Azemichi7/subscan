@@ -223,6 +223,21 @@ export function validateFormOnly(values) {
   return { errors };
 }
 
+// 項目に結び付くエラーを FORM_KEYS の順にそろえる（入力欄の並びと戻り値の並びを合わせる / 波10 m3）。
+// 項目キーを持たないエラー（storage / id / schema など）は、元の並びのまま後ろへ回す
+function sortByFormKeys(errors) {
+  const list = Array.isArray(errors) ? errors : [];
+  const rankOf = (error) => {
+    const field = plainObject(error).field;
+    const at = typeof field === 'string' ? FORM_KEYS.indexOf(field) : -1;
+    return at < 0 ? FORM_KEYS.length : at;
+  };
+  return list
+    .map((error, index) => ({ error: error, index: index }))
+    .sort((a, b) => rankOf(a.error) - rankOf(b.error) || a.index - b.index)
+    .map((entry) => entry.error);
+}
+
 // エラーコード1件 → 日本語1行。未知のコードは共通の文言に倒す。
 // プロトタイプ由来のキー（'constructor' 等）を拾わないよう自分のキーだけを見る
 export function messageFor(error) {
@@ -333,6 +348,18 @@ const FIELD_DEFS = Object.freeze({
     hint: '既定は月額7日前・年額30日前。空欄なら既定のままです',
   },
 });
+
+// 読めない文字（badInput）のまま保存すると、値が '' になって「空欄」として保存されてしまう数値欄。
+// 未入力を model が止めてくれる欄（`<キー>.required` の文言がある＝金額）は、保存がそちらで止まるので
+// ここでは見ない。キー名を直書きせずこの条件から決めるので、FIELD_DEFS のキー名が変わっても
+// save() が落ちない（波10 m2）
+const SILENT_NUMBER_KEYS = Object.freeze(
+  FORM_KEYS.filter(
+    (key) =>
+      plainObject(FIELD_DEFS[key]).type === 'number'
+      && !Object.prototype.hasOwnProperty.call(MESSAGES, key + '.required'),
+  ),
+);
 
 // トライアルON のときだけ出す金額の案内（requirements 1-3）
 const TRIAL_AMOUNT_NOTE = '金額はトライアル後の金額を入れてください';
@@ -573,14 +600,30 @@ export function init(ctx, doc = globalThis.document, timers = defaultTimers, sco
     return JSON.stringify([isTrialOn(values), fromFormValues(values)]);
   };
 
-  // 数値欄に '1-' のような読めない文字があると、値は '' になり空欄と見分けられない。
-  // 画面には文字が見えているので書き換えに数える。validity が無い環境では値だけで判定する
-  const hasUnreadableNumber = () =>
-    FORM_KEYS.some(
-      (key) =>
-        FIELD_DEFS[key].type === 'number'
-        && plainObject(plainObject(fieldInput(key)).validity).badInput === true,
-    );
+  // 数値欄に '1-' のような読めない文字があると、ブラウザは値を '' として返すので、
+  // 画面には文字が見えているのに空欄と見分けられない。
+  // validity が無い・null の環境では badInput を false と見る（例外にせず、これまでどおり落ちない
+  // / 裁定#44）。そのとき何で判定することになるかは、呼び出し側で違う（波10 m1）:
+  //   - 書きかけの判定（T-023）は、値だけを見る contentKey() の比較が別にあるので取りこぼさない
+  //   - 保存を止める判定（T-027）は、ここが false になると止められない。値が '' なので model も
+  //     空欄と区別できない（badInput を持たない環境では読めない文字自体が起きないので、これで困らない）
+  // FIELD_DEFS に無いキーを渡しても落ちない（number 以外として扱う / 波10 m2）
+  const isBadInput = (key) =>
+    plainObject(FIELD_DEFS[key]).type === 'number'
+    && plainObject(plainObject(fieldInput(key)).validity).badInput === true;
+
+  // 書き換えがあるかの判定（T-023）: 画面に文字が見えている以上、書き換えに数える
+  const hasUnreadableNumber = () => FORM_KEYS.some((key) => isBadInput(key));
+
+  // 保存を止めるかの判定（T-027）: SILENT_NUMBER_KEYS の欄（いまは警告日数）は任意項目なので、
+  // 読めない文字のまま保存すると model は何も言わず、空欄として保存される。
+  // 保存する形に入る前にここで止める。
+  // 文言は既存の `<キー>.invalid`（警告日数なら 0〜365の半角数字）を使う＝エラーコードを増やさない
+  const unreadableNumberErrors = () =>
+    SILENT_NUMBER_KEYS.filter((key) => isBadInput(key)).map((key) => ({
+      field: key,
+      code: key + '.invalid',
+    }));
 
   // 書き換えがあるときだけ、入力が消えることを確認する（T-023）。
   // 進めてよければ null、進めないときは呼び出し側の戻り値を返す。
@@ -785,12 +828,16 @@ export function init(ctx, doc = globalThis.document, timers = defaultTimers, sco
       if (found.item === null) return found.failure;
     }
 
+    // フォーム側で止めるもの。読めない文字（T-027）は、保存する形では空欄と区別できないので、
+    // store.upsert へ渡す前に止める。トライアル終了日の未入力と同じ早抜けで、
+    // model 側のエラーは警告日数を直した次の保存で出る
     const formOnly = validateFormOnly(values);
-    if (formOnly.errors.length > 0) {
-      const shown = showErrors(formOnly.errors);
+    const blocking = sortByFormKeys(unreadableNumberErrors().concat(formOnly.errors));
+    if (blocking.length > 0) {
+      const shown = showErrors(blocking);
       setStatusText(failureText('保存できませんでした。', shown.others));
       scrollToFailure(shown);
-      return { ok: false, errors: formOnly.errors };
+      return { ok: false, errors: blocking };
     }
 
     if (typeof store.upsert !== 'function') {

@@ -1,10 +1,13 @@
-// T-010 / T-024: 月払い・年払い・今月の支払額の合計と、トライアル増額の表示。ctx.els.totals に描画する
+// T-010 / T-024 / T-026: 月払い・年間・今月の支払額の合計と、トライアル増額の表示。ctx.els.totals に描画する
 //
-// 方針（チケット T-010・T-024 / requirements 1-6・1-3・1-2・1-10 / 1-1-b）:
+// 方針（チケット T-010・T-024・T-026 / requirements 1-6・1-3・1-2・1-10 / 1-1-b）:
 //   - 金額の集計は純粋関数（cycleTotals / thisMonthDue / upcomingTrialIncrease /
 //     buildTotalsViewModel）に閉じ込め、DOM に触る範囲は「出来上がった文字列を並べる」だけにする
 //   - 月払いと年払いは別々に足し、3つの合計を同時に出す。年払いを12で割った額は
-//     画面のどこにも出さない（裁定#121）。整数のまま足すだけなので、端数は出ない
+//     画面のどこにも出さない（裁定#121）。整数のまま足し、年間の合計は月払い×12を足すだけなので、端数は出ない
+//   - 2行目は「年間の合計」＝ 月払いの合計 × 12 ＋ 年払いの合計（T-026 / PO決定 2026-12-31）。
+//     1年にいくら払うかを出す行で、年払いの契約だけの合計は画面に出さない。
+//     「来月から増える額」は月払い側と年払い側を分けたまま（T-026 の報告すること）
 //   - 当月判定とトライアル判定は js/dates.js の isDueInMonth / isTrial をそのまま使う。
 //     繰り越し（requirements 1-10）もトライアルの境界もここで再実装しない。
 //     保存フラグ（トライアル中の真偽）やアンカーを直接見ない。トライアル中かどうかは
@@ -25,7 +28,7 @@ import { isDueInMonth, isTrial } from './dates.js';
 
 // 画面に出す固定文字列
 const LABEL_MONTHLY = '月払いの合計';
-const LABEL_YEARLY = '年払いの合計';
+const LABEL_ANNUAL = '年間の合計';
 const LABEL_THIS_MONTH = '今月の支払額';
 const UNIT_MONTHLY = '／月';
 const UNIT_YEARLY = '／年';
@@ -39,6 +42,9 @@ const YEN = '\u00A5';
 // 3桁区切り。Intl に頼らず自前で区切る（結果を固定するため）
 const GROUP_SIZE = 3;
 const GROUP_SEPARATOR = ',';
+
+// 年間の合計で月払いにかける月数。割り算をしないので、丸めも端数も出ない
+const MONTHS_PER_YEAR = 12;
 
 const STATUS_ACTIVE = 'active';
 const CYCLE_MONTHLY = 'monthly';
@@ -122,7 +128,8 @@ function sumByCycle(items, todayISO, include) {
   return { monthly, yearly };
 }
 
-// (a) 月払いの合計と年払いの合計（requirements 1-6）
+// (a) 月払いの合計と年払いの合計（requirements 1-6）。
+// 年払いの合計は、2行目の「年間の合計」と「来月から増える額」の材料として使う
 export function cycleTotals(items, todayISO) {
   return sumByCycle(items, todayISO, countsInTotal);
 }
@@ -191,10 +198,12 @@ function buildRow(key, label, amount, unit) {
 export function buildTotalsViewModel(items, todayISO) {
   const totals = cycleTotals(items, todayISO);
   const trial = upcomingTrialIncrease(items, todayISO);
+  // 1年に払う額。整数の掛け算と足し算だけで出す（T-026 条件7）
+  const annual = totals.monthly * MONTHS_PER_YEAR + totals.yearly;
   return {
     rows: [
       buildRow('monthly', LABEL_MONTHLY, totals.monthly, UNIT_MONTHLY),
-      buildRow('yearly', LABEL_YEARLY, totals.yearly, UNIT_YEARLY),
+      buildRow('annual', LABEL_ANNUAL, annual, UNIT_YEARLY),
       buildRow('thisMonth', LABEL_THIS_MONTH, thisMonthDue(items, todayISO), ''),
     ],
     trial,
